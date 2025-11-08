@@ -1,0 +1,502 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+   <title>AI Meeting Assistant Starter</title>
+   <script src="https://cdn.tailwindcss.com"></script>
+   <style>
+       /* Custom font for better readability */
+       body { font-family: 'Inter', sans-serif; background-color: #f4f7f9; }
+       .loading-ring {
+           border: 4px solid #f3f3f3;
+           border-top: 4px solid #3b82f6;
+           border-radius: 50%;
+           width: 30px;
+           height: 30px;
+           animation: spin 1s linear infinite;
+       }
+       @keyframes spin {
+           0% { transform: rotate(0deg); }
+           100% { transform: rotate(360deg); }
+       }
+   </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen">
+   <div class="max-w-4xl mx-auto bg-white shadow-2xl rounded-xl p-6 md:p-10 border border-gray-100">
+
+
+
+
+       <h1 class="text-3xl font-bold text-gray-800 mb-6 flex items-center">
+           <svg class="w-8 h-8 mr-3 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+           Basic AI Meeting Assistant
+       </h1>
+       <p class="text-gray-600 mb-8">Click 'Start Recording' to capture audio. The AI will then transcribe it, extract action items, and provide **Strategic Forecasting** using the Gemini API.</p>
+
+
+
+
+       <div class="flex space-x-4 mb-8">
+           <button id="recordButton" onclick="startRecording()"
+                   class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-150 shadow-md disabled:opacity-50"
+                   aria-label="Start Recording">
+               Start Recording
+           </button>
+           <button id="stopButton" onclick="stopRecording()"
+                   class="flex-1 bg-red-500 hover:bg-red-600 text-white font-semibold py-3 px-6 rounded-lg transition duration-150 shadow-md disabled:opacity-50"
+                   disabled aria-label="Stop Recording">
+               Stop Recording
+           </button>
+       </div>
+
+
+
+
+       <div id="statusMessage" class="text-center font-medium mb-6 py-2 rounded-lg transition-all duration-300"></div>
+       <div id="loadingIndicator" class="hidden flex justify-center items-center mb-6">
+           <div class="loading-ring mr-3"></div>
+           <span class="text-indigo-600 font-semibold">Analyzing meeting audio and generating forecast...</span>
+       </div>
+
+
+
+
+       <div class="space-y-6">
+           <div id="transcriptOutput" class="p-4 border border-gray-200 rounded-lg bg-gray-50">
+               <h3 class="text-xl font-semibold text-gray-700 mb-2">Full Transcript:</h3>
+               <p id="transcriptText" class="text-gray-700 italic">Start recording to generate transcription...</p>
+           </div>
+          
+           <div id="forecastOutput" class="p-4 border border-orange-300 rounded-lg bg-orange-50">
+               <h3 class="text-xl font-semibold text-orange-700 mb-2 flex items-center">
+                   <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                   Strategic Forecast:
+               </h3>
+               <div id="forecastText" class="text-orange-800 space-y-3">
+                   <p class="italic">Strategic forecasts comparing potential decisions will appear here after analysis.</p>
+               </div>
+           </div>
+           <div id="actionItemsOutput" class="p-4 border border-indigo-300 rounded-lg bg-indigo-50">
+               <h3 class="text-xl font-semibold text-indigo-700 mb-2 flex items-center">
+                   <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                   Action Items Extracted:
+               </h3>
+               <ul id="actionItemsList" class="list-disc list-inside text-indigo-800 space-y-1">
+                   <li class="italic">Action items will appear here after analysis.</li>
+               </ul>
+           </div>
+       </div>
+
+
+
+
+   </div>
+
+
+
+
+   <script type="module">
+       // Global variables provided by the execution environment (Firebase/Canvas)
+       const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+       const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+       const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+
+
+
+       let mediaRecorder;
+       let audioChunks = [];
+       let stream;
+      
+       const API_KEY = ""; // Leave as empty string for Canvas environment
+       const MODEL_NAME = 'gemini-2.5-flash-preview-09-2025';
+       const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${API_KEY}`;
+      
+       const recordButton = document.getElementById('recordButton');
+       const stopButton = document.getElementById('stopButton');
+       const statusMessage = document.getElementById('statusMessage');
+       const loadingIndicator = document.getElementById('loadingIndicator');
+       const transcriptText = document.getElementById('transcriptText');
+       const forecastText = document.getElementById('forecastText'); // New element
+       const actionItemsList = document.getElementById('actionItemsList');
+       const audioMimeType = 'audio/webm;codecs=opus';
+
+
+
+
+       // --- UI Update Functions ---
+       function updateStatus(message, colorClass = 'bg-blue-100 text-blue-800') {
+           statusMessage.textContent = message;
+           statusMessage.className = `text-center font-medium mb-6 py-2 px-4 rounded-lg transition-all duration-300 ${colorClass}`;
+       }
+
+
+
+
+       function toggleLoading(isLoading) {
+           loadingIndicator.classList.toggle('hidden', !isLoading);
+           recordButton.disabled = isLoading;
+           stopButton.disabled = isLoading;
+       }
+
+
+
+
+       function resetOutput() {
+           transcriptText.textContent = 'Start recording to generate transcription...';
+           forecastText.innerHTML = '<p class="italic">Strategic forecasts comparing potential decisions will appear here after analysis.</p>'; // Reset new section
+           actionItemsList.innerHTML = '<li class="italic">Action items will appear here after analysis.</li>';
+       }
+
+
+
+
+       // --- Audio Recording Functions ---
+
+
+
+
+       window.startRecording = async function() {
+           resetOutput();
+           updateStatus("Requesting microphone access...", 'bg-yellow-100 text-yellow-800');
+           try {
+               // Get audio stream from microphone
+               stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              
+               // Check if the browser supports the preferred MIME type
+               const mimeType = MediaRecorder.isTypeSupported(audioMimeType) ? audioMimeType : 'audio/webm';
+               mediaRecorder = new MediaRecorder(stream, { mimeType });
+
+
+
+
+               audioChunks = [];
+               mediaRecorder.ondataavailable = event => {
+                   audioChunks.push(event.data);
+               };
+
+
+
+
+               mediaRecorder.onstop = processAudioBlob;
+
+
+
+
+               mediaRecorder.start();
+               updateStatus("Recording in progress... Click 'Stop' when done.", 'bg-red-100 text-red-800');
+               recordButton.disabled = true;
+               stopButton.disabled = false;
+
+
+
+
+           } catch (err) {
+               console.error('Microphone access denied or error:', err);
+               updateStatus(`Error: Could not access microphone. ${err.name}.`, 'bg-red-200 text-red-900');
+               recordButton.disabled = false;
+               stopButton.disabled = true;
+           }
+       }
+
+
+
+
+       window.stopRecording = function() {
+           if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+               mediaRecorder.stop();
+               // Stop all tracks to release the microphone
+               stream.getTracks().forEach(track => track.stop());
+               stopButton.disabled = true;
+               updateStatus("Recording stopped. Analyzing audio and generating forecast now...", 'bg-blue-100 text-blue-800');
+               toggleLoading(true);
+           }
+       }
+
+
+
+
+       // --- Audio Processing ---
+
+
+
+
+       function arrayBufferToBase64(buffer) {
+           let binary = '';
+           const bytes = new Uint8Array(buffer);
+           const len = bytes.byteLength;
+           for (let i = 0; i < len; i++) {
+               binary += String.fromCharCode(bytes[i]);
+           }
+           return btoa(binary);
+       }
+
+
+
+
+       async function processAudioBlob() {
+           try {
+               const audioBlob = new Blob(audioChunks, { type: audioMimeType });
+              
+               // Convert Blob to ArrayBuffer
+               const arrayBuffer = await audioBlob.arrayBuffer();
+              
+               // Convert ArrayBuffer to Base64
+               const base64Audio = arrayBufferToBase64(arrayBuffer);
+              
+               // Call the Gemini API for analysis
+               await callGeminiForAnalysis(base64Audio, audioMimeType);
+
+
+
+
+           } catch (error) {
+               console.error("Error processing audio:", error);
+               updateStatus(`Processing Error: ${error.message}`, 'bg-red-200 text-red-900');
+               toggleLoading(false);
+           }
+       }
+
+
+
+
+       // --- Gemini API Call ---
+
+
+
+
+       async function callGeminiForAnalysis(base64AudioData, mimeType) {
+           // --- PROMPT MODIFIED FOR STRATEGIC FORECASTING ---
+           const analysisPrompt = `
+           Transcribe the following meeting audio.
+           
+           After the transcription, perform two separate tasks:
+           
+           1. **Strategic Forecasting:** Based on the discussion in the meeting, identify the core decision or trade-off being debated. Generate a clear, simple forecast for at least two different potential decision paths (Scenario A vs. Scenario B), highlighting the pros and cons and the likely outcome of each path. Start this section with the exact marker: "Strategic Forecast:". Use only paragraphs and headings (like **Scenario A: ...**) for this section.
+           
+           2. **Action Items:** Explicitly extract a bulleted list of all Action Items and assign them to a person or team if mentioned. Start this section with the exact marker: "Action Items:\\n- [Action 1]\\n- [Action 2]".
+           
+           The final output must strictly follow the order: Full Transcription, then Strategic Forecast, then Action Items.
+           `;
+          
+           const systemPrompt = "You are a professional, strategic Meeting Assistant AI. Your task is to accurately transcribe the spoken audio, critically analyze the text for strategic decisions, provide a comparative forecast of potential outcomes, and finally, summarize all commitments into a clear, separate list labeled 'Action Items'.";
+
+
+
+
+           const payload = {
+               contents: [
+                   {
+                       role: "user",
+                       parts: [
+                           { text: analysisPrompt },
+                           {
+                               inlineData: {
+                                   mimeType: mimeType,
+                                   data: base64AudioData
+                               }
+                           }
+                       ]
+                   }
+               ],
+               systemInstruction: {
+                   parts: [{ text: systemPrompt }]
+               }
+           };
+          
+           let attempts = 0;
+           const maxAttempts = 5;
+
+
+
+
+           while (attempts < maxAttempts) {
+               try {
+                   const response = await fetch(API_URL, {
+                       method: 'POST',
+                       headers: { 'Content-Type': 'application/json' },
+                       body: JSON.stringify(payload)
+                   });
+
+
+
+
+                   if (!response.ok) {
+                       if (response.status === 429 && attempts < maxAttempts - 1) {
+                           // Exponential backoff for rate limiting
+                           const delay = Math.pow(2, attempts) * 1000 + Math.random() * 1000;
+                           console.warn(`Rate limit hit, retrying in ${delay / 1000}s...`);
+                           await new Promise(resolve => setTimeout(resolve, delay));
+                           attempts++;
+                           continue; // Skip the rest of the loop and retry
+                       }
+                       throw new Error(`API Request failed with status: ${response.status}`);
+                   }
+
+
+
+
+                   const result = await response.json();
+                  
+                   const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+
+
+
+                   if (text) {
+                       displayAnalysis(text);
+                       updateStatus("Analysis and Strategic Forecast complete! Review results below.", 'bg-green-100 text-green-800');
+                   } else {
+                       throw new Error("API response was missing generated text content.");
+                   }
+                   break; // Exit loop on success
+
+
+
+
+               } catch (error) {
+                   console.error('Gemini API Error:', error);
+                   updateStatus(`Analysis failed: ${error.message}. Try recording again.`, 'bg-red-200 text-red-900');
+                   break; // Exit loop on failure
+               } finally {
+                   toggleLoading(false);
+                   recordButton.disabled = false;
+               }
+           }
+       }
+
+
+
+
+       // --- Output Display MODIFIED ---
+
+
+
+
+       function displayAnalysis(fullText) {
+           const forecastMarker = 'Strategic Forecast:';
+           const actionMarker = 'Action Items:';
+
+
+
+
+           let transcript = fullText;
+           let forecastRaw = '';
+           let actionItemsRaw = '';
+
+
+
+
+           const forecastIndex = fullText.indexOf(forecastMarker);
+           const actionIndex = fullText.indexOf(actionMarker);
+
+
+
+
+           // 1. Extract Transcription
+           if (forecastIndex !== -1) {
+               transcript = fullText.substring(0, forecastIndex).trim();
+           } else if (actionIndex !== -1) {
+               // Fallback if forecast is missing but actions exist
+               transcript = fullText.substring(0, actionIndex).trim();
+           }
+
+
+
+
+           // 2. Extract Forecast
+           if (forecastIndex !== -1 && actionIndex !== -1) {
+               forecastRaw = fullText.substring(forecastIndex + forecastMarker.length, actionIndex).trim();
+           } else if (forecastIndex !== -1) {
+               // If forecast exists but actions don't
+               forecastRaw = fullText.substring(forecastIndex + forecastMarker.length).trim();
+           }
+
+
+
+
+           // 3. Extract Action Items
+           if (actionIndex !== -1) {
+               actionItemsRaw = fullText.substring(actionIndex + actionMarker.length).trim();
+           }
+
+
+
+
+           // --- Display Logic ---
+
+
+
+
+           // 1. Display Transcription
+           transcriptText.textContent = transcript || "No clear transcription found.";
+           
+           // 2. Process and Display Strategic Forecast
+           forecastText.innerHTML = '';
+           if (forecastRaw) {
+               // Simple processing to wrap paragraphs in <p> tags for better formatting
+               const paragraphs = forecastRaw.split('\n\n').filter(p => p.trim().length > 0);
+               paragraphs.forEach(p => {
+                   const pElement = document.createElement('p');
+                   // This is a basic way to handle bolding (markdown **) for visual effect
+                   pElement.innerHTML = p.trim().replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                   forecastText.appendChild(pElement);
+               });
+               
+               if (forecastText.children.length === 0) {
+                   forecastText.innerHTML = '<p class="italic">Forecast analysis complete, but the format was unclear.</p>';
+               }
+           } else {
+               forecastText.innerHTML = '<p class="italic">Analysis complete, but no specific strategic forecast was generated.</p>';
+           }
+
+
+
+
+           // 3. Process and Display Action Items
+           actionItemsList.innerHTML = '';
+           if (actionItemsRaw) {
+               // Split the raw action items by bullet points (usually '-') or new lines
+               const items = actionItemsRaw.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+
+
+
+
+               items.forEach(item => {
+                   // Clean up markdown bullets and unnecessary whitespace
+                   const cleanedItem = item.replace(/^-+\s*/, '').trim();
+                   if (cleanedItem) {
+                       const li = document.createElement('li');
+                       li.textContent = cleanedItem;
+                       actionItemsList.appendChild(li);
+                   }
+               });
+
+
+
+
+               if (actionItemsList.children.length === 0) {
+                   actionItemsList.innerHTML = '<li class="italic">Analysis complete, but no specific action items were detected by the AI.</li>';
+               }
+           } else {
+               actionItemsList.innerHTML = '<li class="italic">Analysis complete, but no specific action items were detected by the AI.</li>';
+           }
+       }
+
+
+
+
+       // Initialize display
+       document.addEventListener('DOMContentLoaded', () => {
+           updateStatus("Ready to start a new recording.", 'bg-gray-100 text-gray-700');
+           // Ensure auth is done if needed for future Firestore features, though not critical for this demo
+           console.log(`App ID: ${appId}`);
+       });
+
+
+
+
+   </script>
+</body>
+</html>
